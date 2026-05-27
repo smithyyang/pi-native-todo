@@ -1,0 +1,34 @@
+{
+	"name": "pi-native-todo",
+	"version": "1.0.0",
+	"description": "Native minimal todo extension for Pi — array-based, zero overhead, live widget above editor",
+	"keywords": [
+		"pi-package",
+		"pi-extension",
+		"todo"
+	],
+	"type": "module",
+	"license": "MIT",
+	"author": "smithyyang",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/smithyyang/pi-native-todo.git"
+	},
+	"homepage": "https://github.com/smithyyang/pi-native-todo",
+	"files": [
+		"index.ts",
+		"README.md",
+		"LICENSE"
+	],
+	"pi": {
+		"extensions": [
+			"./index.ts"
+		]
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-ai": "*",
+		"@earendil-works/pi-coding-agent": "*",
+		"@earendil-works/pi-tui": "*",
+		"typebox": "*"
+	}
+}
