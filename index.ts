@@ -18,14 +18,18 @@ const TOOL_NAME = "todo";
 const WIDGET_KEY = "native-todo";
 const MAX_WIDGET_LINES = 12;
 
-const PROMPT_SNIPPET = "Proactively manage the current todo list for multi-step progress tracking";
+const PROMPT_SNIPPET = "Proactively manage the current todo list to track steps and progress for complex, ambiguous, or multi-phase tasks";
 const PROMPT_GUIDELINES = [
-	"Proactively call `todo` for any task with 3+ distinct steps.",
-	"Pass the complete `tasks` array to set the full todo list. Omit a task to remove it.",
-	"Call `todo` with no arguments to read the current list.",
-	"Mark tasks `in_progress` **before** starting work, and `completed` immediately after finishing (don't batch completions).",
-	"Exactly ONE task `in_progress` at a time. Complete current tasks before starting new ones.",
-	"Break complex work into specific, actionable items.",
+	"Call `todo` for non-trivial tasks that require multiple actions over a long time horizon, have logical phases or dependencies, or have ambiguity that benefits from outlining goals.",
+	"Do NOT use `todo` for padding simple work with filler steps or stating the obvious. Do not use for simple or single-step queries that you can just do or answer immediately.",
+	"Break the task into meaningful, logically ordered steps that are easy to verify as you go. Each step should be a short sentence of at most 5-7 words.",
+	"High-quality steps are concrete and specific (e.g., 'Add CLI entry with file args', 'Parse Markdown via CommonMark library', 'Apply semantic HTML template'). Low-quality steps are vague (e.g., 'Create CLI tool', 'Convert to HTML').",
+	"Mark the current step `in_progress` before starting work, and mark it `completed` immediately after finishing. Do NOT batch-complete multiple items after the fact.",
+	"Exactly ONE task `in_progress` at a time. Do not jump from `pending` to `completed`; always set it to `in_progress` first. Complete current steps before starting new ones.",
+	"Before moving to the next step, mark the previous step as `completed`.",
+	"If understanding changes (split/merge/reorder items), update the plan before continuing. Do not let the plan go stale while coding.",
+	"Do not repeat the full contents of the plan after updating it — summarize the change made and highlight any important context or next step.",
+	"Finish with all items `completed` or explicitly removed before ending the turn.",
 	"Remove tasks that are no longer relevant.",
 	"Todo list content must be written in Chinese.",
 ];
@@ -34,7 +38,7 @@ const ParamsSchema = Type.Object({
 	tasks: Type.Optional(
 		Type.Array(
 			Type.Object({
-				content: Type.String({ description: "Short actionable task text" }),
+				content: Type.String({ description: "Short actionable task step. At most 5-7 words. Concrete and specific, not vague." }),
 				status: StringEnum(["pending", "in_progress", "completed"] as const, {
 					description: "Task status: pending, in_progress, or completed",
 				}),
@@ -206,7 +210,7 @@ export default function nativeTodoExtension(pi: ExtensionAPI) {
 		name: TOOL_NAME,
 		label: "Todo",
 		description:
-			"Read or replace the current todo list for multi-step progress tracking. Pass the full tasks array to update the list.",
+			"Read or replace the current todo list for multi-step progress tracking. The list tracks steps and progress. Pass the full tasks array to update the list. Omit a previously existing task to remove it. Pass an empty array to clear the list.",
 		promptSnippet: PROMPT_SNIPPET,
 		promptGuidelines: PROMPT_GUIDELINES,
 		parameters: ParamsSchema,

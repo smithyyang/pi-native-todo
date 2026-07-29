@@ -1,6 +1,6 @@
 # pi-native-todo
 
-Minimal, native todo extension for Pi. Array-based, zero overhead, live widget above editor.
+Native task planning and state tracking for Pi. Array-based, branch-replayable, and displayed in a live widget above the editor.
 
 ## Philosophy
 
@@ -52,16 +52,22 @@ todo({ "tasks": [] })
 
 ## Prompt guidelines
 
-The tool injects these guidelines into the system prompt:
+The tool injects guidelines that ask the agent to:
 
-- Proactively call `todo` for any task with 3+ distinct steps.
-- Pass the complete `tasks` array to set the full todo list. Omit a task to remove it.
-- Call `todo` with no arguments to read the current list.
-- Mark tasks `in_progress` before starting work, and `completed` immediately after finishing (don't batch completions).
-- Exactly ONE task `in_progress` at a time. Complete current tasks before starting new ones.
-- Break complex work into specific, actionable items.
-- Remove tasks that are no longer relevant.
-- Todo list content must be written in Chinese.
+- Use todos only for non-trivial, multi-phase, dependent, or ambiguous work.
+- Keep steps short, concrete, ordered, and easy to verify.
+- Maintain exactly one `in_progress` task at a time.
+- Move tasks through `pending` → `in_progress` → `completed` without skipping states.
+- Update the plan immediately when the task structure changes.
+- Finish with every task completed or explicitly removed.
+
+## Development
+
+```bash
+npm install
+npm run check
+npm test
+```
 
 ## License
 
