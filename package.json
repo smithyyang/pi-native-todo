@@ -13,7 +13,7 @@
 	],
 	"type": "module",
 	"license": "MIT",
-	"author": "smithyyang",
+	"author": "youngjurry",
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/smithyyang/pi-native-todo.git"
