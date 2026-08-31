@@ -1,6 +1,6 @@
 import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
+import { Text, truncateToWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 
 type TaskStatus = "pending" | "in_progress" | "completed";
@@ -17,6 +17,7 @@ interface TodoDetails {
 const TOOL_NAME = "todo";
 const WIDGET_KEY = "native-todo";
 const MAX_WIDGET_LINES = 12;
+const PROGRESS_SEGMENTS = 10;
 
 const PROMPT_SNIPPET = "Proactively manage the current todo list to track steps and progress for complex, ambiguous, or multi-phase tasks";
 const PROMPT_GUIDELINES = [
@@ -95,17 +96,6 @@ function syncTasks(tasks: readonly Task[]): void {
 	widgetTui?.requestRender();
 }
 
-function formatStatusLabel(status: TaskStatus): string {
-	switch (status) {
-		case "pending":
-			return "pending";
-		case "in_progress":
-			return "in progress";
-		case "completed":
-			return "completed";
-	}
-}
-
 function formatList(tasks: readonly Task[]): string {
 	if (tasks.length === 0) return "No tasks";
 	const done = tasks.filter((task) => task.status === "completed").length;
@@ -116,11 +106,23 @@ function formatList(tasks: readonly Task[]): string {
 	return lines.join("\n");
 }
 
-function renderWidget(theme: Theme): string[] {
+function renderWidget(theme: Theme, width: number): string[] {
 	if (cachedTasks.length === 0) return [];
+	const safeWidth = Math.max(1, width);
+	const lines: string[] = [];
+	const push = (line: string) => lines.push(truncateToWidth(line, safeWidth));
 	const done = cachedTasks.filter((task) => task.status === "completed").length;
-	const lines = [theme.fg("accent", `● Todos (${done}/${cachedTasks.length})`)];
-	const display = cachedTasks.slice(0, MAX_WIDGET_LINES - 1);
+	const total = cachedTasks.length;
+	const percentage = Math.round((done / total) * 100);
+	const filled = Math.round((done / total) * PROGRESS_SEGMENTS);
+	const progressBar =
+		theme.fg("success", "▰".repeat(filled)) + theme.fg("dim", "▱".repeat(PROGRESS_SEGMENTS - filled));
+
+	push(`${theme.fg("accent", "● Todos")} ${progressBar} ${theme.fg("muted", `${percentage}% · ${done}/${total}`)}`);
+
+	const hasOverflow = cachedTasks.length > MAX_WIDGET_LINES - 1;
+	const taskLineLimit = hasOverflow ? MAX_WIDGET_LINES - 2 : MAX_WIDGET_LINES - 1;
+	const display = cachedTasks.slice(0, taskLineLimit);
 	for (const task of display) {
 		const glyph =
 			task.status === "completed"
@@ -128,22 +130,28 @@ function renderWidget(theme: Theme): string[] {
 				: task.status === "in_progress"
 					? theme.fg("warning", "◐")
 					: theme.fg("dim", "○");
-			const text = task.status === "completed" ? theme.fg("dim", theme.strikethrough(task.content)) : task.content;
-			lines.push(`${glyph} ${text}`);
+		const text =
+			task.status === "completed"
+				? theme.fg("dim", theme.strikethrough(task.content))
+				: task.status === "in_progress"
+					? theme.fg("accent", task.content)
+					: theme.fg("text", task.content);
+		push(`${glyph} ${text}`);
 	}
-	if (cachedTasks.length > display.length) {
-		lines.push(theme.fg("dim", `+${cachedTasks.length - display.length} more`));
-	}
+	if (hasOverflow) push(theme.fg("dim", `+${cachedTasks.length - display.length} more`));
 	return lines;
+}
+
+function resetWidgetRegistration(): void {
+	widgetRegistered = false;
+	widgetTui = undefined;
 }
 
 function ensureWidget(ctx: ExtensionContext): void {
 	if (!ctx.hasUI) return;
-	const lines = renderWidget(ctx.ui.theme);
-	if (lines.length === 0) {
+	if (cachedTasks.length === 0) {
 		ctx.ui.setWidget(WIDGET_KEY, undefined);
-		widgetRegistered = false;
-		widgetTui = undefined;
+		resetWidgetRegistration();
 		return;
 	}
 	if (!widgetRegistered) {
@@ -152,11 +160,8 @@ function ensureWidget(ctx: ExtensionContext): void {
 			(tui, theme) => {
 				widgetTui = tui;
 				return {
-					render: () => renderWidget(theme),
-					invalidate: () => {
-						widgetRegistered = false;
-						widgetTui = undefined;
-					},
+					render: (width: number) => renderWidget(theme, width),
+					invalidate: () => {},
 				};
 			},
 			{ placement: "aboveEditor" },
@@ -180,8 +185,10 @@ function validateTasks(raw: unknown): { tasks?: Task[]; error?: string } {
 		if (record.status !== "pending" && record.status !== "in_progress" && record.status !== "completed") {
 			return { error: "each task status must be pending, in_progress, or completed" };
 		}
-		tasks.push({ content: record.content, status: record.status });
+		tasks.push({ content: record.content.trim(), status: record.status });
 	}
+	const inProgressCount = tasks.filter((task) => task.status === "in_progress").length;
+	if (inProgressCount > 1) return { error: "task lists allow at most one in_progress task" };
 	return { tasks };
 }
 
@@ -197,6 +204,7 @@ function buildResult(tasks: readonly Task[], error?: string) {
 
 export default function nativeTodoExtension(pi: ExtensionAPI) {
 	pi.on("session_start", async (_event, ctx) => {
+		resetWidgetRegistration();
 		syncTasks(replayFromBranch(ctx));
 		ensureWidget(ctx);
 	});
@@ -204,6 +212,10 @@ export default function nativeTodoExtension(pi: ExtensionAPI) {
 	pi.on("session_tree", async (_event, ctx) => {
 		syncTasks(replayFromBranch(ctx));
 		ensureWidget(ctx);
+	});
+
+	pi.on("session_shutdown", async () => {
+		resetWidgetRegistration();
 	});
 
 	pi.registerTool({
@@ -236,8 +248,12 @@ export default function nativeTodoExtension(pi: ExtensionAPI) {
 			return new Text(theme.fg("toolTitle", theme.bold("todo ")) + theme.fg("muted", suffix), 0, 0);
 		},
 		renderResult(result, _opts, theme) {
-			const details = result.details as { error?: string } | undefined;
+			const details = result.details as { tasks?: Task[]; error?: string } | undefined;
 			if (details?.error) return new Text(theme.fg("error", `✗ ${details.error}`), 0, 0);
+			if (details?.tasks && details.tasks.length > 0) {
+				const done = details.tasks.filter((task) => task.status === "completed").length;
+				return new Text(theme.fg("success", `✓ ${done}/${details.tasks.length}`), 0, 0);
+			}
 			return new Text(theme.fg("success", "✓"), 0, 0);
 		},
 	});

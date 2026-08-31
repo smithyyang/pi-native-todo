@@ -1,6 +1,6 @@
 {
-  "name": "pi-native-todo",
-  "version": "0.2.1",
+  "name": "@youngjurry/todo-list",
+  "version": "0.1.2",
   "description": "Native task planning and state tracking for Pi with branch replay and a live TUI widget",
   "keywords": [
     "pi-package",
@@ -16,9 +16,12 @@
   "author": "youngjurry",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/smithyyang/pi-native-todo.git"
+    "url": "git+https://github.com/YoungJurry/pi-native-todo.git"
   },
-  "homepage": "https://github.com/smithyyang/pi-native-todo",
+  "homepage": "https://github.com/YoungJurry/pi-native-todo",
+  "bugs": {
+    "url": "https://github.com/YoungJurry/pi-native-todo/issues"
+  },
   "scripts": {
     "check": "node --input-type=module -e \"await import('./index.ts')\"",
     "test": "node --test test/*.test.mjs",

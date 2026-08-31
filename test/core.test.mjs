@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import nativeTodoExtension from "../index.ts";
 
-function createHarness(branch = []) {
+function createHarness(branch = [], { hasUI = false } = {}) {
 	const handlers = new Map();
 	let tool;
+	let widgetFactory;
 	const pi = {
 		on(name, handler) {
 			handlers.set(name, handler);
@@ -14,11 +16,29 @@ function createHarness(branch = []) {
 		},
 	};
 	nativeTodoExtension(pi);
-	const ctx = {
-		hasUI: false,
-		sessionManager: { getBranch: () => branch },
+	const theme = {
+		fg: (_color, text) => text,
+		strikethrough: (text) => `~${text}~`,
 	};
-	return { handlers, get tool() { return tool; }, ctx };
+	const ctx = {
+		hasUI,
+		sessionManager: { getBranch: () => branch },
+		ui: {
+			theme,
+			setWidget: (_key, factory) => {
+				widgetFactory = factory;
+			},
+		},
+	};
+	return {
+		handlers,
+		get tool() { return tool; },
+		ctx,
+		renderWidget(width = 80) {
+			assert.equal(typeof widgetFactory, "function");
+			return widgetFactory({ requestRender() {} }, theme).render(width);
+		},
+	};
 }
 
 async function execute(tool, ctx, params = {}) {
@@ -41,6 +61,7 @@ test("registers one todo tool and session replay handlers", () => {
 	assert.equal(harness.tool.name, "todo");
 	assert.ok(harness.handlers.has("session_start"));
 	assert.ok(harness.handlers.has("session_tree"));
+	assert.ok(harness.handlers.has("session_shutdown"));
 	assert.match(harness.tool.promptSnippet, /todo list/i);
 });
 
@@ -74,6 +95,40 @@ test("rejects malformed tasks without replacing state", async () => {
 	assert.match(result.content[0].text, /^Error:/);
 	assert.match(result.details.error, /non-empty content/);
 	assert.deepEqual(result.details.tasks, [{ content: "Keep me", status: "pending" }]);
+});
+
+test("normalizes content and rejects multiple active tasks", async () => {
+	const harness = createHarness();
+	await harness.handlers.get("session_start")({}, harness.ctx);
+	const normalized = await execute(harness.tool, harness.ctx, {
+		tasks: [{ content: "  Draft cleanly  ", status: "pending" }],
+	});
+	assert.deepEqual(normalized.details.tasks, [{ content: "Draft cleanly", status: "pending" }]);
+
+	const rejected = await execute(harness.tool, harness.ctx, {
+		tasks: [
+			{ content: "First", status: "in_progress" },
+			{ content: "Second", status: "in_progress" },
+		],
+	});
+	assert.match(rejected.details.error, /at most one in_progress/);
+	assert.deepEqual(rejected.details.tasks, [{ content: "Draft cleanly", status: "pending" }]);
+});
+
+test("renders a width-safe progress widget", async () => {
+	const harness = createHarness([], { hasUI: true });
+	await harness.handlers.get("session_start")({}, harness.ctx);
+	await execute(harness.tool, harness.ctx, {
+		tasks: [
+			{ content: "Finished", status: "completed" },
+			{ content: "Working", status: "in_progress" },
+		],
+	});
+	const lines = harness.renderWidget(80);
+	assert.equal(lines[0], "● Todos ▰▰▰▰▰▱▱▱▱▱ 50% · 1/2");
+	assert.equal(lines[1], "✓ ~Finished~");
+	assert.equal(lines[2], "◐ Working");
+	assert.ok(harness.renderWidget(16).every((line) => visibleWidth(line) <= 16));
 });
 
 test("clears state with an empty array", async () => {
